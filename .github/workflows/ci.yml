@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: Node ${{ matrix.node }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
+
+      # The packed tarball works in a fresh project: CLI, skill install, properties under vitest.
+      - name: Smoke test of the packed package
+        shell: bash
+        run: |
+          npm pack
+          TARBALL="$PWD/$(ls prophunt-*.tgz)"
+          mkdir -p "$RUNNER_TEMP/consumer" && cd "$RUNNER_TEMP/consumer"
+          echo '{ "name": "consumer", "private": true, "type": "module" }' > package.json
+          npm i -D "$TARBALL" fast-check vitest @vitest/coverage-v8
+          npx prophunt --version
+          npx prophunt init --mcp
+          test -f .claude/skills/prophunt/SKILL.md
+          test -f .mcp.json

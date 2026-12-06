@@ -1,0 +1,90 @@
+{
+  "name": "prophunt",
+  "version": "0.1.0",
+  "description": "Coverage-guided property-based testing loop for AI agents, on top of fast-check and vitest: per-property V8 coverage, mutation check, multi-seed and narrowing checks.",
+  "license": "Apache-2.0",
+  "author": "Loot N",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Lootjs/prophunt.git"
+  },
+  "homepage": "https://github.com/Lootjs/prophunt#readme",
+  "bugs": {
+    "url": "https://github.com/Lootjs/prophunt/issues"
+  },
+  "keywords": [
+    "property-based-testing",
+    "fast-check",
+    "vitest",
+    "coverage",
+    "mutation-testing",
+    "ai-agents",
+    "llm"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=22.15"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./standalone": {
+      "types": "./dist/standalone.d.ts",
+      "default": "./dist/standalone.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "prophunt": "dist/bin.js"
+  },
+  "files": [
+    "dist",
+    "assets",
+    "skill",
+    "BOOTSTRAP.md",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "prepack": "npm run build",
+    "test": "vitest run test/",
+    "example": "vitest run examples/",
+    "props": "node src/bin.ts run",
+    "loop": "node src/bin.ts loop",
+    "mutate": "node src/bin.ts mutate",
+    "seeds": "node src/bin.ts seeds",
+    "narrow": "node src/bin.ts narrow",
+    "flow": "node --import ./src/register.ts ./examples/quote-wizard/run.ts",
+    "report": "node src/bin.ts report"
+  },
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "v8-to-istanbul": "^9.3.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "peerDependencies": {
+    "fast-check": "^4.0.0",
+    "vitest": "^4.0.0 || ^5.0.0",
+    "@vitest/coverage-v8": "^4.0.0 || ^5.0.0"
+  },
+  "peerDependenciesMeta": {
+    "vitest": {
+      "optional": true
+    },
+    "@vitest/coverage-v8": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@vitest/coverage-v8": "^4.1.12",
+    "fast-check": "^4.11.0",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.12",
+    "xstate": "^5.33.4"
+  }
+}

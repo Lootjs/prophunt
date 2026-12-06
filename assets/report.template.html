@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Property-based report</title>
+<!-- Template for src/report.ts: the data replaces the null in <script id="data">. Opened as is, it shows an empty report. -->
+<style>
+  :root {
+    color-scheme: dark;
+    --plane: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c; --grid: #303030; --axis: #474747;
+    --border: rgba(255,255,255,.10); --accent: #00a888;
+    --good: #0aac23; --goodtext: #53c556; --crit: #dc3c3d; --serious: #f18a59; --neutral: #4a4a4a;
+    --pad: 20px; --gap: 16px; --radius: 10px;
+    --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--plane); color: var(--ink); font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  code, .mono { font: 11.5px/1.5 var(--mono); }
+
+  .page { display: grid; grid-template-columns: 200px minmax(0, 1fr); max-width: 1280px; margin: 0 auto; }
+  header.top { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; padding: 24px var(--pad) 8px; }
+  .crumb { font-size: 11px; color: var(--ink2); text-transform: uppercase; letter-spacing: .08em; }
+  h1 { margin: 2px 0 0; font-size: 22px; font-weight: 650; letter-spacing: -.01em; }
+  .meta { color: var(--ink2); font-size: 12px; text-align: right; }
+
+  nav.side { padding: var(--pad) 0 var(--pad) var(--pad); }
+  nav.side .stick { position: sticky; top: 16px; display: grid; gap: 2px; }
+  nav.side a { display: flex; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 6px; color: var(--ink2); text-decoration: none; font-size: 12px; }
+  nav.side a:hover { background: var(--surface); color: var(--ink); }
+  nav.side a.on { background: var(--surface); color: var(--ink); font-weight: 600; }
+  nav.side a span { font-variant-numeric: tabular-nums; }
+
+  .body { padding: var(--pad); display: grid; gap: var(--gap); min-width: 0; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--pad); min-width: 0; scroll-margin-top: 16px; }
+  .card h2 { margin: 0 0 2px; font-size: 14px; font-weight: 650; }
+  .card .hint { color: var(--ink2); font-size: 12px; margin-bottom: 12px; }
+  .empty { color: var(--ink2); }
+
+  .kpis { display: grid; gap: var(--gap); scroll-margin-top: 16px; }
+  .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--pad); }
+  .kpi .k { color: var(--ink2); font-size: 12px; }
+  .kpi .v { font-size: 30px; font-weight: 650; letter-spacing: -.02em; line-height: 1.15; margin-top: 4px; }
+  .kpi .v small { color: var(--ink2); font-weight: 400; font-size: inherit; }
+  .kpi .d { color: var(--ink2); font-size: 12px; margin-top: 4px; display: flex; align-items: center; gap: 6px; }
+  .kpi .spark { margin-top: 10px; }
+  .verdict { display: flex; align-items: center; gap: 6px; font-weight: 650; }
+
+  .stack { display: flex; height: 10px; gap: 2px; border-radius: 5px; overflow: hidden; }
+  .stack > i { display: block; height: 100%; }
+  .track { height: 6px; background: var(--grid); border-radius: 3px; position: relative; overflow: hidden; }
+  .track i { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--accent); }
+  .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; color: var(--ink2); font-size: 12px; margin-top: 10px; }
+  .legend b { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+
+  .badge { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 650; padding: 2px 7px; border-radius: 999px; white-space: nowrap; }
+  .badge.fail { background: color-mix(in srgb, var(--crit) 16%, transparent); color: #ff8a8a; }
+  .badge.pass { background: color-mix(in srgb, var(--good) 16%, transparent); color: var(--goodtext); }
+  .badge.hole { background: color-mix(in srgb, var(--serious) 20%, transparent); color: var(--ink); }
+  .badge.eq { background: color-mix(in srgb, var(--neutral) 60%, transparent); color: var(--ink2); }
+  .ico { width: 14px; height: 14px; flex: none; }
+
+  /* findings: timeline */
+  .tl { position: relative; padding-left: 18px; display: grid; gap: 14px; }
+  .tl::before { content: ""; position: absolute; left: 5px; top: 4px; bottom: 4px; width: 2px; background: var(--grid); }
+  .tl .it { position: relative; }
+  .tl .it::before { content: ""; position: absolute; left: -17px; top: 4px; width: 10px; height: 10px; border-radius: 50%; background: var(--crit); box-shadow: 0 0 0 2px var(--surface); }
+  .tl .head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+  .tl .src { color: var(--ink2); font-size: 11px; }
+  .tl .err { margin-top: 4px; }
+  .tl .ce { color: var(--ink2); margin-top: 2px; overflow-wrap: anywhere; }
+  .tl .ce code { color: var(--ink); }
+
+  /* coverage rings */
+  .rings { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--gap); }
+  .ringc { text-align: center; padding: 6px 0; border-radius: 8px; }
+  .ringc .nm { font: 12px/1.4 var(--mono); margin-top: 6px; overflow-wrap: anywhere; }
+  .ringc .sm { font-size: 11px; color: var(--ink2); }
+  .uncov { margin-top: 16px; border-top: 1px solid var(--grid); padding-top: 12px; }
+  .uncov .t { color: var(--ink2); margin-bottom: 6px; }
+  .uncov .r { display: grid; grid-template-columns: minmax(120px, max-content) 110px minmax(0, 1fr); gap: 10px; font-size: 11.5px; align-items: baseline; padding: 2px 0; }
+  .uncov .r code { overflow-wrap: anywhere; }
+  .uncov .ln { color: var(--ink2); font-variant-numeric: tabular-nums; font-family: var(--mono); }
+  details summary { cursor: pointer; color: var(--ink2); margin-top: 6px; }
+
+  /* heatmap */
+  .hm-wrap { overflow-x: auto; }
+  .hm { display: grid; gap: 2px; font-size: 11px; min-width: min-content; }
+  .hm .h { color: var(--ink2); padding: 0 4px 4px; text-align: center; white-space: nowrap; font-family: var(--mono); }
+  .hm .g { grid-column: 1 / -1; color: var(--ink2); font-weight: 600; padding: 8px 0 2px; }
+  .hm .p { padding-right: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .hm .p span:last-child { overflow: hidden; text-overflow: ellipsis; }
+  .hm .c { height: 22px; border-radius: 4px; display: grid; place-items: center; font-variant-numeric: tabular-nums; font-size: 10.5px; }
+  .hm .c.na { background: repeating-linear-gradient(45deg, transparent 0 4px, var(--grid) 4px 5px); }
+
+  /* mutation */
+  .mutrow { display: grid; grid-template-columns: minmax(110px, 180px) minmax(0, 1fr) 70px; gap: 12px; align-items: center; padding: 6px 0; }
+  .mutrow .score { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .dots { display: flex; flex-wrap: wrap; gap: 3px; }
+  .dots i { width: 10px; height: 10px; border-radius: 3px; display: block; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 14px; }
+  th { text-align: left; color: var(--ink2); font-weight: 500; padding: 6px 8px; border-bottom: 1px solid var(--axis); white-space: nowrap; }
+  td { padding: 7px 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+  td .sub { color: var(--ink2); }
+
+  footer { grid-column: 1 / -1; padding: 4px var(--pad) 24px; color: var(--ink2); font-size: 11px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+
+  #tip { position: fixed; pointer-events: none; background: #0b0b0b; color: #efefef; border: 1px solid #3a3a3a; border-radius: 6px; padding: 6px 8px; font-size: 12px; max-width: 360px; z-index: 9; display: none; box-shadow: 0 4px 16px rgba(0,0,0,.5); white-space: pre-line; }
+  #tip b { display: block; margin-bottom: 2px; }
+
+  @media (max-width: 820px) {
+    .page { grid-template-columns: 1fr; }
+    nav.side { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="page" id="app"></div>
+<div id="tip"></div>
+<script id="data" type="application/json">/*__REPORT_DATA__*/null</script>
+<script>
+(() => {
+  const D = JSON.parse(document.getElementById('data').textContent.replace('/*__REPORT_DATA__*/', '')) ||
+    { generatedAt: null, meta: {}, sources: {}, props: [], files: [], mutation: null };
+
+  // ---------- helpers
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const tip = (title, body) => `data-tip-t="${esc(title)}" data-tip="${esc(body)}"`;
+  const pct = (a) => (a[1] ? Math.round((a[0] / a[1]) * 100) : 100);
+  const base = (f) => String(f).split('/').pop();
+  const sec = (ms) => (ms / 1000).toFixed(ms < 10000 ? 1 : 0) + ' s';
+  const plural = (n, one, many) => (n === 1 ? one : many);
+  const ICON = {
+    fail: '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="currentColor" opacity=".18"/><path d="M5.5 5.5l5 5m0-5l-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+    pass: '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="currentColor" opacity=".18"/><path d="M4.8 8.3l2.2 2.2 4.2-4.6" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    warn: '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8l6.6 12H1.4z" fill="currentColor" opacity=".2"/><path d="M8 6v3.6M8 11.6v.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  };
+  const COL = { killed: 'var(--good)', eq: 'var(--neutral)', hole: 'var(--serious)' };
+  const STATE = { killed: 'killed', eq: 'survived · equivalent', hole: 'survived · the oracle missed it' };
+
+  // ---------- numbers
+  const failed = D.props.filter((p) => p.status === 'failed');
+  const passed = D.props.length - failed.length;
+  const sum = (key) => D.files.reduce((a, f) => [a[0] + f[key][0], a[1] + f[key][1]], [0, 0]);
+  const br = sum('br');
+  const mutants = (D.mutation || []).flatMap((m) => m.mutants.map((x) => ({ ...x, target: m.target })));
+  const mc = { killed: 0, eq: 0, hole: 0 };
+  for (const x of mutants) mc[x.state]++;
+
+  // ---------- sections
+  function kpis() {
+    const tiles = [];
+    tiles.push(`<div class="kpi"><div class="k">Properties</div><div class="v">${passed}<small>/${D.props.length}</small></div>
+      <div class="d">${failed.length ? `<span style="color:#ff8a8a;display:flex">${ICON.fail}</span>${failed.length} ${plural(failed.length, 'fails', 'fail')}` : `<span style="color:var(--goodtext);display:flex">${ICON.pass}</span>all pass`}</div>
+      <div class="spark"><div class="stack" ${tip('Status', `${passed} pass · ${failed.length} fail`)}>${passed ? `<i style="flex:${passed};background:var(--good)"></i>` : ''}${failed.length ? `<i style="flex:${failed.length};background:var(--crit)"></i>` : ''}</div></div></div>`);
+    const full = D.files.filter((f) => f.br[0] === f.br[1]).length;
+    tiles.push(`<div class="kpi"><div class="k">Branches (union)</div><div class="v">${pct(br)}%</div>
+      <div class="d">${br[0]} of ${br[1]} · ${full} of ${D.files.length} files at 100%</div>
+      <div class="spark"><div class="track" ${tip('Branches, all target files', `${br[0]} of ${br[1]}`)}><i style="width:${pct(br)}%"></i></div></div></div>`);
+    if (D.mutation) {
+      const total = mutants.length, nonEq = total - mc.eq;
+      tiles.push(`<div class="kpi"><div class="k">Mutants killed</div><div class="v">${pct([mc.killed, total])}%</div>
+        <div class="d">${mc.killed}/${total} · without equivalent ${pct([mc.killed, nonEq])}%</div>
+        <div class="spark"><div class="stack" ${tip('Mutants', `${mc.killed} killed · ${mc.eq} equivalent · ${mc.hole} survived`)}>${['killed', 'eq', 'hole'].filter((k) => mc[k]).map((k) => `<i style="flex:${mc[k]};background:${COL[k]}"></i>`).join('')}</div></div></div>`);
+    }
+    const ms = D.meta.coverageRunsMs || 0;
+    tiles.push(`<div class="kpi"><div class="k">Coverage runs</div><div class="v">${sec(ms)}</div>
+      <div class="d">~${sec(D.props.length ? ms / D.props.length : 0)} per property${D.meta.plainRunMs ? ` · plain run ${sec(D.meta.plainRunMs)}` : ''}</div></div>`);
+
+    let verdict;
+    if (failed.length) verdict = `<span style="color:#ff8a8a;display:flex">${ICON.fail}</span>${failed.length} ${plural(failed.length, 'property fails', 'properties fail')}: each one is either a bug in the target or a question about the oracle`;
+    else if (mc.hole) verdict = `<span style="color:var(--serious);display:flex">${ICON.warn}</span>All properties pass, but ${mc.hole} ${plural(mc.hole, 'mutant survived', 'mutants survived')} without an "equivalent" verdict`;
+    else verdict = `<span style="color:var(--goodtext);display:flex">${ICON.pass}</span>All properties pass${D.mutation ? ', no unjudged surviving mutants' : ''}`;
+    return `<div id="s-kpis" class="kpis" style="grid-template-columns:repeat(${tiles.length},minmax(0,1fr))">${tiles.join('')}</div><div class="verdict">${verdict}</div>`;
+  }
+
+  function findings() {
+    let body;
+    if (!failed.length) body = `<div class="empty">No failed properties.</div>`;
+    else body = `<div class="tl">` + failed.map((p) => {
+      const f = p.failure || {};
+      // a predicate that returns false leaves only fast-check's generic line; an assertion leaves its own message
+      const generic = /^(?:Error: )?Property failed after (\d+) tests?$/.exec(f.error || '');
+      const err = generic ? `<div class="ce">failed on run ${generic[1]}</div>` : `<div class="err">${esc(f.error || 'no error message')}</div>`;
+      const path = f.path && f.path.length > 40 ? f.path.slice(0, 40) + '…' : f.path;
+      const repro = f.seed != null ? `<div class="ce">reproduce <code title="${esc(f.reproduce)}">{ seed: ${esc(f.seed)}, path: "${esc(path)}" }</code></div>` : '';
+      return `<div class="it"><div class="head"><div><strong>${esc(p.name)}</strong><div class="src">${esc(p.file)}</div></div><span class="badge fail">${ICON.fail}FAIL</span></div>
+        ${f.counterexample ? `<div class="ce">counterexample <code>${esc(f.counterexample)}</code></div>` : ''}
+        ${err}${repro}</div>`;
+    }).join('') + `</div>`;
+    return `<section class="card" id="s-findings"><h2>Findings · ${failed.length}</h2><div class="hint">Failed properties with the fast-check counterexample.</div>${body}</section>`;
+  }
+
+  function ring(p, size = 84) {
+    const r = (size - 10) / 2, c = 2 * Math.PI * r, off = c * (1 - p / 100);
+    return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" role="img" aria-label="${p}%">
+      <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="var(--grid)" stroke-width="6"/>
+      ${p > 0 ? `<circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="var(--accent)" stroke-width="6" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${off}" transform="rotate(-90 ${size / 2} ${size / 2})"/>` : ''}
+      <text x="50%" y="50%" text-anchor="middle" dominant-baseline="central" fill="var(--ink)" font-size="17" font-weight="650">${p}%</text></svg>`;
+  }
+
+  function coverage() {
+    if (!D.files.length) return `<section class="card" id="s-coverage"><h2>Target coverage</h2><div class="empty">summary.json has no files: do the properties list their targets?</div></section>`;
+    const rings = `<div class="rings">` + D.files.map((f) => `<div class="ringc" ${tip(f.file, `lines ${f.ln[0]}/${f.ln[1]}\nbranches ${f.br[0]}/${f.br[1]}\nfunctions ${f.fn[0]}/${f.fn[1]}`)}>
+      ${ring(pct(f.ln))}<div class="nm">${esc(base(f.file))}</div><div class="sm">lines ${f.ln[0]}/${f.ln[1]}</div></div>`).join('') + `</div>`;
+    const all = D.files.flatMap((f) => f.uncovered.map((u) => ({ ...u, file: f.file })));
+    const row = (u) => `<div class="r"><span class="ln" title="${esc(u.file)}">${esc(base(u.file))}:${u.line}</span><span><span class="badge eq">${esc(u.kind)}</span></span><code>${esc(u.text)}</code></div>`;
+    const LIMIT = 30;
+    const unc = all.length
+      ? `<div class="uncov"><div class="t">No property reached (${all.length}):</div>${all.slice(0, LIMIT).map(row).join('')}` +
+        (all.length > LIMIT ? `<details><summary>${all.length - LIMIT} more</summary>${all.slice(LIMIT).map(row).join('')}</details>` : '') + `</div>`
+      : `<div class="uncov"><div class="t">Every function and branch of the target files was reached by at least one property.</div></div>`;
+    return `<section class="card" id="s-coverage"><h2>Target coverage</h2><div class="hint">Lines, union over all properties, @vitest/coverage-v8. Branches and functions in the tooltip.</div>${rings}${unc}</section>`;
+  }
+
+  const RAMP = ['#0e3d7e', '#0f4a96', '#1757ac', '#1b64be', '#257de0', '#519ced', '#9dc8f7'];
+  const cellColor = (p) => { const i = Math.min(6, Math.floor((p / 100) * 7)); return { bg: RAMP[i], fg: i >= 4 ? '#0b0b0b' : '#ffffff' }; };
+
+  function matrix() {
+    const cols = D.files.map((f) => f.file);
+    if (!cols.length || !D.props.length) return '';
+    let h = `<div class="hm" style="grid-template-columns:minmax(180px,2fr) repeat(${cols.length},minmax(52px,1fr))"><div></div>` +
+      cols.map((f) => `<div class="h" title="${esc(f)}">${esc(base(f).replace(/\.[cm]?[jt]sx?$/, ''))}</div>`).join('');
+    const groups = [...new Set(D.props.map((p) => p.group))];
+    for (const g of groups) {
+      if (groups.length > 1) h += `<div class="g">${esc(g)}</div>`;
+      for (const p of D.props.filter((x) => x.group === g)) {
+        const st = p.status === 'failed' ? `<span style="color:#ff8a8a;display:flex" aria-label="FAIL">${ICON.fail}</span>` : `<span style="color:var(--goodtext);display:flex" aria-label="PASS">${ICON.pass}</span>`;
+        h += `<div class="p" title="${esc(p.name)}">${st}<span>${esc(p.name)}</span></div>`;
+        for (const f of cols) {
+          const c = p.cov[f];
+          if (!c) { h += `<div class="c na" ${tip(p.name, `${base(f)} is not in this property\'s targets`)}></div>`; continue; }
+          const v = pct(c.ln), col = cellColor(v);
+          h += `<div class="c" style="background:${col.bg};color:${col.fg}" ${tip(p.name, `${base(f)}\nlines ${c.ln[0]}/${c.ln[1]} (${v}%)\nbranches ${c.br[0]}/${c.br[1]} · functions ${c.fn[0]}/${c.fn[1]}`)}>${v}</div>`;
+        }
+      }
+    }
+    h += `</div>`;
+    const legend = `<div class="legend">0% <span style="display:inline-flex;gap:2px">${RAMP.map((c) => `<b style="background:${c};margin:0"></b>`).join('')}</span> 100%
+      <span><b style="background:repeating-linear-gradient(45deg,transparent 0 3px,var(--axis) 3px 4px)"></b>not in targets</span></div>`;
+    return `<section class="card" id="s-matrix"><h2>What each property covers</h2><div class="hint">Lines, % per target file, one coverage run per property.</div><div class="hm-wrap">${h}</div>${legend}</section>`;
+  }
+
+  function mutation() {
+    if (!D.mutation) return '';
+    const rows = D.mutation.map((m) => {
+      const k = m.mutants.filter((x) => x.state === 'killed').length;
+      const order = { killed: 0, eq: 1, hole: 2 };
+      const dots = [...m.mutants].sort((a, b) => order[a.state] - order[b.state] || a.line - b.line).map((x) =>
+        `<i style="background:${COL[x.state]}" ${tip(`${base(m.target)}:${x.line} · ${x.op}`, `${STATE[x.state]}${x.killers.length ? `\nkilled by: ${x.killers.join(', ')}` : ''}\n${x.original}`)}></i>`).join('');
+      return `<div class="mutrow"><span class="mono" title="${esc(m.target)}">${esc(base(m.target))}</span><div class="dots">${dots || '<span class="empty">no mutants</span>'}</div><span class="score">${k}/${m.mutants.length}</span></div>`;
+    }).join('');
+    const legend = `<div class="legend"><span><b style="background:${COL.killed}"></b>killed</span><span><b style="background:${COL.eq}"></b>equivalent</span><span><b style="background:${COL.hole}"></b>survived, the oracle missed it</span></div>`;
+    const surv = mutants.filter((x) => x.state !== 'killed');
+    const table = surv.length ? `<table><thead><tr><th>Where</th><th>Mutation</th><th>Code</th><th>Verdict</th></tr></thead><tbody>` +
+      surv.map((x) => `<tr><td class="mono" title="${esc(x.target)}">${esc(base(x.target))}:${x.line}</td><td class="mono">${esc(x.op)}</td>
+        <td><code>${esc(x.original)}</code><div class="sub mono">→ ${esc(x.code)}</div>${x.note ? `<div class="sub">${esc(x.note)}</div>` : ''}</td>
+        <td>${x.state === 'hole' ? `<span class="badge hole">${ICON.warn}hole</span>` : `<span class="badge eq">equiv.</span>`}</td></tr>`).join('') + `</tbody></table>`
+      : `<div class="empty" style="margin-top:12px">No surviving mutants.</div>`;
+    const hint = D.sources.verdicts ? `"Equivalent" verdicts from ${esc(D.sources.verdicts)}.` : `No mutant is marked equivalent yet: verdicts go to ${esc((D.sources.mutate || '.prophunt/mutate') + '/verdicts.json')}.`;
+    return `<section class="card" id="s-mutation"><h2>Mutation check</h2><div class="hint">100% branches does not yet mean a strong oracle. ${hint}</div>${rows}${legend}${table}</section>`;
+  }
+
+  // ---------- page
+  const nav = [['kpis', 'Summary', ''], ['findings', 'Findings', failed.length], ['coverage', 'Coverage', `${pct(br)}%`], ['matrix', 'Matrix', '']]
+    .concat(D.mutation ? [['mutation', 'Mutations', `${mc.killed}/${mutants.length}`]] : []);
+  const when = D.generatedAt ? new Date(D.generatedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+  const versions = [D.meta.vitest && `vitest ${D.meta.vitest}`, D.meta.fastCheck && `fast-check ${D.meta.fastCheck}`, D.meta.node && `Node ${D.meta.node}`].filter(Boolean).join(' · ');
+  document.getElementById('app').innerHTML = `
+    <header class="top"><div><div class="crumb">prophunt</div><h1>Property-based report</h1></div>
+      <div class="meta">${esc(when)}<br>${esc(versions)}</div></header>
+    <nav class="side"><div class="stick">${nav.map(([k, l, n], i) => `<a href="#s-${k}" class="${i ? '' : 'on'}" data-sec="${k}">${l}<span>${n}</span></a>`).join('')}</div></nav>
+    <main class="body">${kpis()}${findings()}${coverage()}${matrix()}${mutation()}</main>
+    <footer><span>${[D.sources.vitest && esc(D.sources.vitest) + '/summary.json, reports/*.json', D.sources.mutate && esc(D.sources.mutate) + '/*.json'].filter(Boolean).join(' · ')}</span><span>src/report.ts</span></footer>`;
+
+  // ---------- nav highlight
+  const links = [...document.querySelectorAll('nav.side a')];
+  const io = new IntersectionObserver((es) => {
+    for (const e of es) if (e.isIntersecting) links.forEach((a) => a.classList.toggle('on', a.dataset.sec === e.target.id.slice(2)));
+  }, { rootMargin: '0px 0px -70% 0px' });
+  nav.forEach(([k]) => { const el = document.getElementById('s-' + k); if (el) io.observe(el); });
+
+  // ---------- tooltip
+  const tipEl = document.getElementById('tip');
+  document.addEventListener('mousemove', (e) => {
+    const t = e.target.closest('[data-tip]');
+    if (!t) { tipEl.style.display = 'none'; return; }
+    tipEl.replaceChildren();
+    const b = document.createElement('b'); b.textContent = t.dataset.tipT; tipEl.append(b, t.dataset.tip);
+    tipEl.style.display = 'block';
+    tipEl.style.left = Math.min(e.clientX + 14, innerWidth - tipEl.offsetWidth - 8) + 'px';
+    tipEl.style.top = Math.min(e.clientY + 16, innerHeight - tipEl.offsetHeight - 8) + 'px';
+  });
+})();
+</script>
+</body>
+</html>
