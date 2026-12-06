@@ -6,19 +6,19 @@ and [vitest](https://vitest.dev). Inspired by [ephyra](https://github.com/datado
 An agent (or a person) writes a property, runs it, and gets back machine-readable answers to the questions that
 matter when the tests are written by a model:
 
-- **What did this property never reach?** Functions, branches and lines of its target files, per property, with the
+- What did this property never reach? Functions, branches and lines of its target files, per property, with the
   source line. The agent rewrites the generator until the gaps close (`loop`).
-- **Does the oracle actually catch bugs?** Small mutations are planted in the target one at a time; a mutant that
-  survives a property with 100% coverage means a weak oracle (`mutate`).
-- **Is the property green only by luck of the seed?** Every property runs on many seeds in one process (`seeds`).
-- **Did the agent narrow the property until it went green?** Each narrowing has an id and is widened one by one
-  to check it is really needed (`narrow`).
+- Does the oracle catch bugs? Small mutations are planted in the target one at a time; a mutant that survives a
+  property with 100% coverage means a weak oracle (`mutate`).
+- Is the property green only by luck of the seed? Every property runs on many seeds in one process (`seeds`).
+- Did the agent narrow the property until it went green? Each narrowing has an id and is widened one by one
+  to check it is needed (`narrow`).
 
 Status: early prototype (0.x). The API and the report format may change.
 
 ![prophunt HTML report: properties, branch coverage, mutants killed and the counterexamples of failed properties](media/report-top.png)
 
-<sub>All screenshots in this README are real runs on [`examples/pricing`](examples/pricing), a module with 3 planted bugs.</sub>
+<sub>The screenshots come from runs on [`examples/pricing`](examples/pricing), a module with 3 planted bugs.</sub>
 
 ## Install
 
@@ -94,26 +94,25 @@ Ctrl+C. A backup stays in `.prophunt/mutate/*.orig` until the run ends. Commit o
 
 ### What the output looks like
 
-**`loop`**: per property, the functions and branches of its targets it never reached, with the source line. The union
-at the end shows what no property covers yet: here `total()` and the "no coupon" branch.
+`loop` lists, per property, the functions and branches of its targets it never reached, with the source line. The
+union at the end shows what no property covers yet, here `total()` and the "no coupon" branch.
 
 ![prophunt loop output](media/loop.png)
 
-**`mutate`**: each planted mutation, and which property killed it. The 3 survivors point at a weak oracle (P1 checks
-only additivity, so deleting the loop body survives), the same gap `loop` found, and a branch guarded only by a red
-property.
+`mutate` lists each planted mutation and the property that killed it. Of the 3 survivors, one points at a weak oracle
+(P1 checks only additivity, so deleting the loop body survives), one is the gap `loop` already found, and one sits in
+a branch that only a red property covers.
 
 ![prophunt mutate output](media/mutate.png)
 
-**`seeds`** and **`narrow`**: no property is seed-dependent, and the narrowing `N-half-cent` is really needed: widened,
-P2 goes red on `[1, 1]`.
+`seeds` finds no seed-dependent property. `narrow` shows that `N-half-cent` is needed: widened, P2 goes red on `[1, 1]`.
 
 ![prophunt seeds output](media/seeds.png)
 
 ![prophunt narrow output](media/narrow.png)
 
-**`report`**: one self-contained HTML page with findings, coverage per target and per property, and the surviving
-mutants.
+`report` puts the findings, coverage per target and per property, and the surviving mutants on one self-contained
+HTML page.
 
 <details>
 <summary>Full report page</summary>
@@ -147,9 +146,9 @@ TypeScript is loaded through esbuild. Known limits: it does not see functions V8
 
 ## Known limits
 
-- One vitest process per property in `loop`: about 0.7–1.5 s per property on small targets.
-- V8 counts branches per block: 100% branches does not mean every alternative of a regex was tried.
-- Coverage cannot show a bug of the kind "this line is missing". That is what the oracle and `mutate` are for.
+- `loop` starts one vitest process per property: about 0.7 to 1.5 s per property on small targets.
+- V8 counts branches per block, so 100% branches does not mean every alternative of a regex was tried.
+- Coverage cannot show a missing line. The oracle and `mutate` catch that kind of bug.
 
 ## Examples
 
