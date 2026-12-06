@@ -16,6 +16,10 @@ matter when the tests are written by a model:
 
 Status: early prototype (0.x). The API and the report format may change.
 
+![prophunt HTML report: properties, branch coverage, mutants killed and the counterexamples of failed properties](media/report-top.png)
+
+<sub>All screenshots in this README are real runs on [`examples/pricing`](examples/pricing), a module with 3 planted bugs.</sub>
+
 ## Install
 
 ```sh
@@ -65,6 +69,8 @@ prop('P1 clamp stays in [lo, hi]', TARGETS,
 - `narrow(id, narrowed, wide)` returns `narrowed`, or `wide` when the id is listed in `PROPHUNT_WIDEN`.
 - `vitest run` runs these like any other test, so they work in CI as is.
 
+![vitest run: 3 of 7 properties fail with shrunk fast-check counterexamples](media/vitest.png)
+
 Environment variables read by `prop()`: `PROPHUNT_RUNS` (numRuns), `PROPHUNT_SEED`, `PROPHUNT_SEEDS=1,2,3` (all seeds in one test),
 `PROPHUNT_WIDEN=id1,id2`.
 
@@ -85,6 +91,36 @@ equivalent go into `.prophunt/mutate/verdicts.json` as `[{ "target", "line", "op
 
 `mutate` overwrites the target file in place, one mutation at a time, and restores it at the end, on an error and on
 Ctrl+C. A backup stays in `.prophunt/mutate/*.orig` until the run ends. Commit or stash your changes before running it.
+
+### What the output looks like
+
+**`loop`**: per property, the functions and branches of its targets it never reached, with the source line. The union
+at the end shows what no property covers yet: here `total()` and the "no coupon" branch.
+
+![prophunt loop output](media/loop.png)
+
+**`mutate`**: each planted mutation, and which property killed it. The 3 survivors point at a weak oracle (P1 checks
+only additivity, so deleting the loop body survives), the same gap `loop` found, and a branch guarded only by a red
+property.
+
+![prophunt mutate output](media/mutate.png)
+
+**`seeds`** and **`narrow`**: no property is seed-dependent, and the narrowing `N-half-cent` is really needed: widened,
+P2 goes red on `[1, 1]`.
+
+![prophunt seeds output](media/seeds.png)
+
+![prophunt narrow output](media/narrow.png)
+
+**`report`**: one self-contained HTML page with findings, coverage per target and per property, and the surviving
+mutants.
+
+<details>
+<summary>Full report page</summary>
+
+![prophunt HTML report, full page](media/report.png)
+
+</details>
 
 ## Standalone runner (without vitest)
 
