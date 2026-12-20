@@ -13,7 +13,7 @@ test('init installs the skill and, with --mcp, the server', () => {
   writeFileSync(path.join(dir, '.mcp.json'), JSON.stringify({ mcpServers: { other: { command: 'x' } } }));
   expect(init(dir, '--mcp', '--platform', 'linux').status).toBe(0);
   const skill = readFileSync(path.join(dir, '.claude/skills/prophunt/SKILL.md'), 'utf8');
-  expect(skill).toMatch(/^---\nname: prophunt\n/);
+  expect(skill).toMatch(/^---\r?\nname: prophunt\r?\n/);
   expect(existsSync(path.join(dir, '.claude/skills/prophunt/BOOTSTRAP.md'))).toBe(true);
   const mcp = JSON.parse(readFileSync(path.join(dir, '.mcp.json'), 'utf8'));
   expect(mcp.mcpServers.other).toEqual({ command: 'x' });

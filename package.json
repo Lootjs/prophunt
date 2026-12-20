@@ -1,6 +1,6 @@
 {
   "name": "prophunt",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Coverage-guided property-based testing loop for AI agents, on top of fast-check and vitest: per-property V8 coverage, mutation check, multi-seed and narrowing checks.",
   "license": "Apache-2.0",
   "author": "Loot N",
