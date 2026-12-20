@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 32" width="640" height="160" role="img" aria-label="prophunt">
+  <style>
+    text { fill: #151a1e }
+    @media (prefers-color-scheme: dark) { text { fill: #f4f6f7 } }
+  </style>
+  <g transform="translate(13 17.75) rotate(-12)" fill="#49d7ab">
+    <circle cx="-7.2" cy="-7.2" r="2.7"/>
+    <circle cx="0" cy="-7.2" r="2.7"/>
+    <circle cx="7.2" cy="-7.2" r="2.7"/>
+    <circle cx="-7.2" cy="0" r="2.7"/>
+    <circle cx="0" cy="0" r="2.7"/>
+    <circle cx="9.4" cy="-1.4" r="2.7" fill="#ffa673"/>
+    <circle cx="-7.2" cy="7.2" r="2.7"/>
+    <circle cx="0" cy="7.2" r="2.7"/>
+    <circle cx="7.2" cy="7.2" r="2.7"/>
+  </g>
+  <text x="30.9" y="24" font-family="Segoe UI, system-ui, sans-serif" font-size="22" font-weight="600" letter-spacing="-1">prophunt</text>
+</svg>

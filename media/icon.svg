@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 26 26" width="260" height="260" role="img" aria-label="prophunt">
+  <g transform="translate(13 13) rotate(-12)" fill="#49d7ab">
+    <circle cx="-7.2" cy="-7.2" r="2.7"/>
+    <circle cx="0" cy="-7.2" r="2.7"/>
+    <circle cx="7.2" cy="-7.2" r="2.7"/>
+    <circle cx="-7.2" cy="0" r="2.7"/>
+    <circle cx="0" cy="0" r="2.7"/>
+    <circle cx="9.4" cy="-1.4" r="2.7" fill="#ffa673"/>
+    <circle cx="-7.2" cy="7.2" r="2.7"/>
+    <circle cx="0" cy="7.2" r="2.7"/>
+    <circle cx="7.2" cy="7.2" r="2.7"/>
+  </g>
+</svg>

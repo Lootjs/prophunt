@@ -1,5 +1,7 @@
 # prophunt
 
+![Deleting the subtotal loop leaves P1 green because zero plus zero still equals zero. Prophunt reports the surviving mutation.](media/cover.gif)
+
 Coverage-guided property-based testing for AI agents, on top of [fast-check](https://github.com/dubzzz/fast-check)
 and [vitest](https://vitest.dev). Inspired by [ephyra](https://github.com/datadog-labs/ephyra).
 
