@@ -1,44 +1,56 @@
-// Is every narrowing in the properties needed?
-//   node src/narrow-check.ts <files or dirs...> [--seeds 1,2,3] [--runs N]
-// A narrowing is written as narrow('N-name', narrowed, wide) (src/vitest-prop.ts): a carve-out in the oracle, a margin,
-// a case the property skips. For each id this runs the properties once with it widened (PROPHUNT_WIDEN=id) on many seeds
-// and compares with the run where nothing is widened:
-//   NEEDED     some property that was green goes red when widened (the counterexample shows why the narrowing exists);
-//   NO EVIDENCE nothing changed on these seeds. That does NOT prove the narrowing inert (pi-lens #3530: seeds 1-120
-//              green, seed 127 red). Delete it only with a written argument, or keep it and say why.
-// The point: an agent (or a person) that narrows a property until it is green hides a bug or a surviving mutant.
-// Idea from pi-lens tests/support/scheduler-properties.md, step 7.
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { runVitest, key, label, flag, positional, sourceFiles, DEFAULT_SEEDS } from './vitest-run.ts';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { DEFAULT_SEEDS, key, label, relative, runVitest, sourceFiles } from './vitest-run.ts';
+import { assertFresh, checkRun, execute, fingerprints, publish, seedEnv, startRun, type Options } from './runs.ts';
 
-const args = process.argv.slice(2);
-const files = positional(args, ['--seeds', '--runs']);
-const seeds = flag(args, '--seeds')?.split(',').map(Number) ?? DEFAULT_SEEDS;
-const runs = flag(args, '--runs');
-
-const ids = new Map<string, string[]>(); // id -> files that use it
-for (const f of sourceFiles(files)) for (const m of readFileSync(f, 'utf8').matchAll(/narrow\(\s*['"]([^'"]+)['"]/g)) {
-  ids.set(m[1], [...new Set([...(ids.get(m[1]) ?? []), f])]);
+export async function narrowCheck(options: Options) {
+  const seeds = options.seeds ?? DEFAULT_SEEDS;
+  const runs = options.runs ?? 'default';
+  const ctx = startRun('narrow', options, { seeds, runs, timeoutMs: 600_000 });
+  return execute(ctx, async () => {
+    const ids = new Map<string, Set<string>>();
+    const files = sourceFiles(ctx.paths.map((p) => path.resolve(ctx.root, p)));
+    for (const file of files)
+      for (const m of readFileSync(file, 'utf8').matchAll(/narrow\(\s*['"]([^'"]+)['"]/g)) {
+        if (!ids.has(m[1])) ids.set(m[1], new Set());
+        ids.get(m[1])!.add(relative(ctx.root, file));
+      }
+    const env = seedEnv(seeds, options.runs);
+    const tests = ids.size ? checkRun(await runVitest(ctx.paths, env, [], 600_000, ctx)) : [];
+    const inputs = fingerprints(
+      ctx.root,
+      tests,
+      files.map((f) => relative(ctx.root, f)),
+    );
+    const passed = new Set(tests.filter((t) => t.status === 'passed').map(key));
+    const results = [];
+    for (const [id, where] of ids) {
+      const r = await runVitest([...where], { ...env, PROPHUNT_WIDEN: id }, [], 600_000, ctx);
+      const expected = tests.filter((t) => where.has(t.file) && passed.has(key(t)));
+      const incomplete = !r.ok || !r.tests.length || expected.some((t) => !r.tests.some((u) => key(u) === key(t)));
+      const turnedRed = r.tests
+        .filter((t) => t.status === 'failed' && passed.has(key(t)))
+        .map((t) => ({ key: key(t), property: label(t), failure: t.failure?.split('\n').slice(0, 3).join('\n') }));
+      results.push({
+        id,
+        files: [...where],
+        turnedRed,
+        diagnostic: r.diagnostic,
+        verdict: incomplete ? 'ERROR' : turnedRed.length ? 'NEEDED' : 'NO EVIDENCE',
+      });
+    }
+    assertFresh(ctx.root, inputs);
+    const report = {
+      ...ctx.meta,
+      seeds,
+      runs,
+      inputs,
+      results,
+      note: ids.size ? undefined : 'no narrow(...) in these files',
+      exitCode: results.some((r) => r.verdict !== 'NEEDED') ? 1 : 0,
+    };
+    publish(path.join(ctx.dir, 'narrow-check.json'), report);
+    publish(ctx.artifact('narrow-check.json'), report);
+    return report;
+  });
 }
-if (!ids.size) { console.log('no narrow(...) in these files'); process.exit(0); }
-
-const env = { PROPHUNT_SEEDS: seeds.join(','), PROPHUNT_RUNS: runs };
-const base = runVitest(files, env);
-if (!base.ok) { console.error(base.stderr); process.exit(2); }
-const baseStatus = new Map(base.tests.map((t) => [key(t), t.status]));
-console.log(`baseline: ${base.tests.length} properties on ${seeds.length} seeds, ${base.tests.filter((t) => t.status !== 'passed').length} already red (ignored below)\n`);
-
-const results = [];
-for (const [id, where] of ids) {
-  const r = runVitest(where, { ...env, PROPHUNT_WIDEN: id });
-  if (!r.ok) { console.log(`ERROR      ${id}: ${r.stderr.split('\n')[0]}`); results.push({ id, verdict: 'ERROR' }); continue; }
-  const turnedRed = r.tests.filter((t) => t.status !== 'passed' && baseStatus.get(key(t)) === 'passed');
-  const verdict = turnedRed.length ? 'NEEDED' : 'NO EVIDENCE';
-  console.log(`${verdict.padEnd(11)} ${id}  (${where.join(', ')})`);
-  for (const t of turnedRed) console.log(`    widened, ${label(t)} goes red: ${t.failure?.split('\n').slice(0, 2).join(' | ')}`);
-  if (!turnedRed.length) console.log(`    nothing went red on ${seeds.length} seeds: delete it only with a written argument, or say why it stays`);
-  results.push({ id, files: where, verdict, turnedRed: turnedRed.map((t) => ({ property: label(t), failure: t.failure?.split('\n').slice(0, 3).join('\n') })) });
-}
-mkdirSync('.prophunt', { recursive: true });
-writeFileSync('.prophunt/narrow-check.json', JSON.stringify({ seeds, runs: runs ?? 'default', results }, null, 2));
-process.exitCode = results.some((x) => x.verdict !== 'NEEDED') ? 1 : 0;

@@ -136,8 +136,8 @@
     pass: '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="currentColor" opacity=".18"/><path d="M4.8 8.3l2.2 2.2 4.2-4.6" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     warn: '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8l6.6 12H1.4z" fill="currentColor" opacity=".2"/><path d="M8 6v3.6M8 11.6v.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
   };
-  const COL = { killed: 'var(--good)', eq: 'var(--neutral)', hole: 'var(--serious)' };
-  const STATE = { killed: 'killed', eq: 'survived · equivalent', hole: 'survived · the oracle missed it' };
+  const COL = { excluded: 'var(--axis)', killed: 'var(--good)', eq: 'var(--neutral)', hole: 'var(--serious)' };
+  const STATE = { excluded:'excluded', killed: 'killed', eq: 'survived · equivalent', hole: 'survived · needs review' };
 
   // ---------- numbers
   const failed = D.props.filter((p) => p.status === 'failed');
@@ -145,7 +145,7 @@
   const sum = (key) => D.files.reduce((a, f) => [a[0] + f[key][0], a[1] + f[key][1]], [0, 0]);
   const br = sum('br');
   const mutants = (D.mutation || []).flatMap((m) => m.mutants.map((x) => ({ ...x, target: m.target })));
-  const mc = { killed: 0, eq: 0, hole: 0 };
+  const mc = { excluded: 0, killed: 0, eq: 0, hole: 0 };
   for (const x of mutants) mc[x.state]++;
 
   // ---------- sections
@@ -155,14 +155,14 @@
       <div class="d">${failed.length ? `<span style="color:#ff8a8a;display:flex">${ICON.fail}</span>${failed.length} ${plural(failed.length, 'fails', 'fail')}` : `<span style="color:var(--goodtext);display:flex">${ICON.pass}</span>all pass`}</div>
       <div class="spark"><div class="stack" ${tip('Status', `${passed} pass · ${failed.length} fail`)}>${passed ? `<i style="flex:${passed};background:var(--good)"></i>` : ''}${failed.length ? `<i style="flex:${failed.length};background:var(--crit)"></i>` : ''}</div></div></div>`);
     const full = D.files.filter((f) => f.br[0] === f.br[1]).length;
-    tiles.push(`<div class="kpi"><div class="k">Branches (union)</div><div class="v">${pct(br)}%</div>
+    tiles.push(`<div class="kpi"><div class="k">Branches (union)</div><div class="v">${D.coverageAvailable && br[1] ? pct(br)+'%' : 'N/A'}</div>
       <div class="d">${br[0]} of ${br[1]} · ${full} of ${D.files.length} files at 100%</div>
       <div class="spark"><div class="track" ${tip('Branches, all target files', `${br[0]} of ${br[1]}`)}><i style="width:${pct(br)}%"></i></div></div></div>`);
     if (D.mutation) {
-      const total = mutants.length, nonEq = total - mc.eq;
-      tiles.push(`<div class="kpi"><div class="k">Mutants killed</div><div class="v">${pct([mc.killed, total])}%</div>
-        <div class="d">${mc.killed}/${total} · without equivalent ${pct([mc.killed, nonEq])}%</div>
-        <div class="spark"><div class="stack" ${tip('Mutants', `${mc.killed} killed · ${mc.eq} equivalent · ${mc.hole} survived`)}>${['killed', 'eq', 'hole'].filter((k) => mc[k]).map((k) => `<i style="flex:${mc[k]};background:${COL[k]}"></i>`).join('')}</div></div></div>`);
+      const total = D.totals.evaluated;
+      tiles.push(`<div class="kpi"><div class="k">Mutants killed</div><div class="v">${total ? pct([mc.killed, total])+'%' : 'N/A'}</div>
+        <div class="d">${esc(D.scoreText)}</div>
+        <div class="spark"><div class="stack" ${tip('Mutants', `${mc.killed} killed · ${mc.eq} equivalent · ${mc.hole} survived · ${mc.excluded} excluded`)}>${['killed', 'eq', 'hole', 'excluded'].filter((k) => mc[k]).map((k) => `<i style="flex:${mc[k]};background:${COL[k]}"></i>`).join('')}</div></div></div>`);
     }
     const ms = D.meta.coverageRunsMs || 0;
     tiles.push(`<div class="kpi"><div class="k">Coverage runs</div><div class="v">${sec(ms)}</div>
@@ -170,6 +170,7 @@
 
     let verdict;
     if (failed.length) verdict = `<span style="color:#ff8a8a;display:flex">${ICON.fail}</span>${failed.length} ${plural(failed.length, 'property fails', 'properties fail')}: each one is either a bug in the target or a question about the oracle`;
+    else if (mc.excluded) verdict = esc(D.scoreText);
     else if (mc.hole) verdict = `<span style="color:var(--serious);display:flex">${ICON.warn}</span>All properties pass, but ${mc.hole} ${plural(mc.hole, 'mutant survived', 'mutants survived')} without an "equivalent" verdict`;
     else verdict = `<span style="color:var(--goodtext);display:flex">${ICON.pass}</span>All properties pass${D.mutation ? ', no unjudged surviving mutants' : ''}`;
     return `<div id="s-kpis" class="kpis" style="grid-template-columns:repeat(${tiles.length},minmax(0,1fr))">${tiles.join('')}</div><div class="verdict">${verdict}</div>`;
@@ -201,7 +202,7 @@
   }
 
   function coverage() {
-    if (!D.files.length) return `<section class="card" id="s-coverage"><h2>Target coverage</h2><div class="empty">summary.json has no files: do the properties list their targets?</div></section>`;
+    if (!D.files.length) return `<section class="card" id="s-coverage"><h2>Target coverage</h2><div class="empty">Coverage unavailable. ${esc(D.props.map(p=>p.diagnostic).filter(Boolean).join(' '))}</div></section>`;
     const rings = `<div class="rings">` + D.files.map((f) => `<div class="ringc" ${tip(f.file, `lines ${f.ln[0]}/${f.ln[1]}\nbranches ${f.br[0]}/${f.br[1]}\nfunctions ${f.fn[0]}/${f.fn[1]}`)}>
       ${ring(pct(f.ln))}<div class="nm">${esc(base(f.file))}</div><div class="sm">lines ${f.ln[0]}/${f.ln[1]}</div></div>`).join('') + `</div>`;
     const all = D.files.flatMap((f) => f.uncovered.map((u) => ({ ...u, file: f.file })));
@@ -211,7 +212,7 @@
       ? `<div class="uncov"><div class="t">No property reached (${all.length}):</div>${all.slice(0, LIMIT).map(row).join('')}` +
         (all.length > LIMIT ? `<details><summary>${all.length - LIMIT} more</summary>${all.slice(LIMIT).map(row).join('')}</details>` : '') + `</div>`
       : `<div class="uncov"><div class="t">Every function and branch of the target files was reached by at least one property.</div></div>`;
-    return `<section class="card" id="s-coverage"><h2>Target coverage</h2><div class="hint">Lines, union over all properties, @vitest/coverage-v8. Branches and functions in the tooltip.</div>${rings}${unc}</section>`;
+    return `<section class="card" id="s-coverage"><h2>Target coverage</h2><div class="hint">Lines, union over available properties, ${D.runner==='standalone'?'node:inspector':'@vitest/coverage-v8'}. ${esc(D.props.map(p=>p.diagnostic).filter(Boolean).join(' '))}</div>${rings}${unc}</section>`;
   }
 
   const RAMP = ['#0e3d7e', '#0f4a96', '#1757ac', '#1b64be', '#257de0', '#519ced', '#9dc8f7'];
@@ -246,25 +247,26 @@
     if (!D.mutation) return '';
     const rows = D.mutation.map((m) => {
       const k = m.mutants.filter((x) => x.state === 'killed').length;
-      const order = { killed: 0, eq: 1, hole: 2 };
+      const order = { excluded: 3, killed: 0, eq: 1, hole: 2 };
       const dots = [...m.mutants].sort((a, b) => order[a.state] - order[b.state] || a.line - b.line).map((x) =>
         `<i style="background:${COL[x.state]}" ${tip(`${base(m.target)}:${x.line} · ${x.op}`, `${STATE[x.state]}${x.killers.length ? `\nkilled by: ${x.killers.join(', ')}` : ''}\n${x.original}`)}></i>`).join('');
-      return `<div class="mutrow"><span class="mono" title="${esc(m.target)}">${esc(base(m.target))}</span><div class="dots">${dots || '<span class="empty">no mutants</span>'}</div><span class="score">${k}/${m.mutants.length}</span></div>`;
+      return `<div class="mutrow"><span class="mono" title="${esc(m.target)}">${esc(base(m.target))}</span><div class="dots">${dots || '<span class="empty">no mutants</span>'}</div><span class="score">${m.summary.evaluated?k+'/'+m.summary.evaluated:'N/A'}</span></div>`;
     }).join('');
-    const legend = `<div class="legend"><span><b style="background:${COL.killed}"></b>killed</span><span><b style="background:${COL.eq}"></b>equivalent</span><span><b style="background:${COL.hole}"></b>survived, the oracle missed it</span></div>`;
+    const legend = `<div class="legend"><span><b style="background:${COL.excluded}"></b>excluded</span><span><b style="background:${COL.killed}"></b>killed</span><span><b style="background:${COL.eq}"></b>equivalent</span><span><b style="background:${COL.hole}"></b>survived, needs review</span></div>`;
     const surv = mutants.filter((x) => x.state !== 'killed');
     const table = surv.length ? `<table><thead><tr><th>Where</th><th>Mutation</th><th>Code</th><th>Verdict</th></tr></thead><tbody>` +
       surv.map((x) => `<tr><td class="mono" title="${esc(x.target)}">${esc(base(x.target))}:${x.line}</td><td class="mono">${esc(x.op)}</td>
-        <td><code>${esc(x.original)}</code><div class="sub mono">→ ${esc(x.code)}</div>${x.note ? `<div class="sub">${esc(x.note)}</div>` : ''}</td>
-        <td>${x.state === 'hole' ? `<span class="badge hole">${ICON.warn}hole</span>` : `<span class="badge eq">equiv.</span>`}</td></tr>`).join('') + `</tbody></table>`
+        <td><code>${esc(x.original)}</code><div class="sub mono">→ ${esc(x.code)}</div>${x.note ? `<div class="sub">${esc(x.note)}</div>` : ''}${x.analysis && x.state==='hole' ? `<div class="sub">${esc(x.analysis.kind)} · original code · ${esc(x.analysis.properties.join(", "))}<br>${esc(x.analysis.suggestion)}</div>` : ""}</td>
+        <td>${x.state === 'excluded' ? esc(x.detail) : x.state === 'hole' ? `<span class="badge hole">${ICON.warn}review</span>` : `<span class="badge eq">equiv.</span>`}</td></tr>`).join('') + `</tbody></table>`
       : `<div class="empty" style="margin-top:12px">No surviving mutants.</div>`;
+    const warnings = D.mutation.flatMap(m=>m.warnings).map(w=>'<div class="hint">'+esc(w)+'</div>').join('');
     const hint = D.sources.verdicts ? `"Equivalent" verdicts from ${esc(D.sources.verdicts)}.` : `No mutant is marked equivalent yet: verdicts go to ${esc((D.sources.mutate || '.prophunt/mutate') + '/verdicts.json')}.`;
-    return `<section class="card" id="s-mutation"><h2>Mutation check</h2><div class="hint">100% branches does not yet mean a strong oracle. ${hint}</div>${rows}${legend}${table}</section>`;
+    return `<section class="card" id="s-mutation"><h2>Mutation check</h2><div class="hint">100% branches does not yet mean a strong oracle. ${hint}</div>${warnings}${rows}${legend}${table}</section>`;
   }
 
   // ---------- page
-  const nav = [['kpis', 'Summary', ''], ['findings', 'Findings', failed.length], ['coverage', 'Coverage', `${pct(br)}%`], ['matrix', 'Matrix', '']]
-    .concat(D.mutation ? [['mutation', 'Mutations', `${mc.killed}/${mutants.length}`]] : []);
+  const nav = [['kpis', 'Summary', ''], ['findings', 'Findings', failed.length], ['coverage', 'Coverage', D.coverageAvailable && br[1] ? pct(br)+'%' : 'N/A'], ['matrix', 'Matrix', '']]
+    .concat(D.mutation ? [['mutation', 'Mutations', D.totals.evaluated ? `${mc.killed}/${D.totals.evaluated}` : 'N/A']] : []);
   const when = D.generatedAt ? new Date(D.generatedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
   const versions = [D.meta.vitest && `vitest ${D.meta.vitest}`, D.meta.fastCheck && `fast-check ${D.meta.fastCheck}`, D.meta.node && `Node ${D.meta.node}`].filter(Boolean).join(' · ');
   document.getElementById('app').innerHTML = `

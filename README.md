@@ -39,7 +39,11 @@ npx prophunt init --mcp    # the same, plus the prophunt MCP server in .mcp.json
   close coverage gaps with `loop`; judge surviving mutants; triage red properties as bug / question / wrong property;
   check seeds and narrowings; report what was not checked.
 - The MCP server (`npx prophunt mcp`, stdio) has the tools `prophunt_loop`, `prophunt_mutate`, `prophunt_seeds`,
-  `prophunt_narrow` and `prophunt_bootstrap`. They run the CLI in the project and return its JSON reports.
+  `prophunt_narrow` and `prophunt_bootstrap`. The four checks share the CLI's implementation and return
+  validated `structuredContent` plus JSON text. The bootstrap tool returns the workflow as text.
+  Project paths must resolve under the server's launch directory. For multiple trusted projects set
+  `PROPHUNT_ROOTS` to the allowed directories, separated by `;` on Windows or `:` elsewhere.
+  Run checks only on trusted projects. Their Vitest config and tests execute with the server's permissions.
   Instead of `init --mcp` you can add it with `claude mcp add --scope project prophunt -- npx prophunt mcp`,
   or in any other MCP client as a stdio server with command `npx` and args `["prophunt", "mcp"]`.
 - `init` does not overwrite a skill you edited (use `--force`) and keeps other servers in `.mcp.json`.
@@ -81,16 +85,48 @@ npx prophunt loop   test/                    # coverage per property: what it ne
 npx prophunt mutate src/clamp.ts test/       # planted mutations: which survive, which property caught each
 npx prophunt seeds  test/ --seeds 1,2,3      # green on all seeds, red on all, or seed-dependent
 npx prophunt narrow test/                    # is every narrow(...) needed
+npx prophunt quick test/ --budget-ms 30000   # loop and three seeds
+npx prophunt deep test/ --target src/clamp.ts --budget-ms 120000
 npx prophunt report                          # one HTML page over the loop and mutate results
 npx prophunt --help
 ```
 
-Reports (JSON, plus a markdown table for `mutate`) go to `.prophunt/` in the current directory. `report` turns the
-`loop` and `mutate` results into one self-contained page, `.prophunt/report.html`. Surviving mutants you judged
-equivalent go into `.prophunt/mutate/verdicts.json` as `[{ "target", "line", "op", "verdict": "equivalent", "note" }]`.
+The four checks save JSON under `.prophunt/runs/<run-id>/` and atomically publish each completed file
+at its usual location in `.prophunt/`. Prefer the run directory when checks overlap. Use the embedded
+`reports` array in `summary.json` for the exact set of properties selected. The reports directory may
+also contain earlier runs. Property keys combine the relative path and ID, such as `test/clamp.prop.test.ts#P1`.
 
-`mutate` overwrites the target file in place, one mutation at a time, and restores it at the end, on an error and on
-Ctrl+C. A backup stays in `.prophunt/mutate/*.orig` until the run ends. Commit or stash your changes before running it.
+`report` builds a self-contained page at `.prophunt/report.html`. Select earlier runs with
+`prophunt report --vitest .prophunt/runs/<loop-id> --mutate .prophunt/runs/<mutation-id>`.
+Standalone results can also be rendered with `prophunt report --vitest .prophunt`.
+See the [report changelog](./CHANGELOG.md) for schema changes.
+
+### Mutation evidence
+
+`mutate` uses a Vite transform inside a fresh Vitest process per edit. The target stays untouched.
+It runs the baseline and each mutant with seed 11 and 200 cases by default. Override with
+`--seeds 11,222 --runs 500`. The process timeout is 60 seconds. Choose a subset with
+`--only 12,17 --operators delete,negation`. MCP accepts an array of operator IDs in `operators`.
+See [operators.ts](./src/operators.ts) for the full set.
+
+The raw score is confirmed kills divided by kills plus survivors. A kill requires a passing baseline
+guard to fail. A survivor requires every selected guard to pass. Timeouts, invalid edits, execution errors
+and incomplete runs are separate exclusions. With zero evaluated edits the score is unavailable.
+If a module bypasses the Vite transform, the attempt reports an execution error.
+
+Run `loop` first for suggestions about survivors. Each suggestion uses coverage on the original source.
+Changed files or missing guard identities yield insufficient evidence. Review suggestions against the spec.
+To record equivalence, copy `target`, `operatorId`, `fingerprint` and optionally `line` from the mutation
+report into an entry in the array at `.prophunt/mutate/verdicts.json`. Add `"verdict": "equivalent"`
+and a `note` explaining why. Old line-only decisions and ambiguous matches require review.
+
+### Workflows
+
+`quick` runs coverage and seeds 11, 222 and 3333. `deep` runs coverage, mutations, the seed sample and
+narrowing checks. Both accept `--runs`, `--seeds` and an optional wall-clock budget in milliseconds.
+Read `.prophunt/workflow.json` for completed, failed, interrupted and skipped steps, individual run IDs
+and remaining work. A red property is a completed check with a finding. Workflows exit 1 for findings
+or unfinished work and 2 for execution failure.
 
 ### What the output looks like
 
@@ -143,6 +179,8 @@ npx prophunt run test/clamp.prop.ts [--runs N] [--seed S] [--grep text] [--no-co
 
 TypeScript is loaded through esbuild. Known limits: it does not see functions V8 never compiled in some cases
 (class methods that are never called), and it does not run vitest setup (DOM environment, fake timers).
+The standalone collector counts lines spanned by statements. The Vitest collector counts statement starts.
+Compare counts within one runner. Standalone names alone cannot establish mutation guard identity.
 
 ## Known limits
 
@@ -158,6 +196,8 @@ TypeScript is loaded through esbuild. Known limits: it does not see functions V8
   with model coverage next to code coverage.
 
 ## Development
+
+See the [engineering backlog](./BACKLOG.md) for planned changes, dependencies and acceptance tests.
 
 ```sh
 npm install

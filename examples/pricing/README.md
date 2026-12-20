@@ -16,18 +16,19 @@ oracle from the spec below, not from the code.
 
 ```sh
 npx vitest run examples/pricing                 # P3, P4, P6 are red: the planted bugs below
-npx prophunt loop examples/pricing              # per property: what in pricing.ts it never reached
+npx prophunt loop examples/pricing --seed 11    # per property: what in pricing.ts it never reached
 npx prophunt seeds examples/pricing             # all properties on 13 seeds
 npx prophunt narrow examples/pricing            # N-half-cent must be NEEDED
 npx prophunt mutate examples/pricing/pricing.ts examples/pricing
 npx prophunt run examples/pricing/pricing.prop.ts   # standalone runner
 ```
 
-What to look at (results of a run on 2026-12-06):
+Observed with Vitest 4.1.12 and fast-check 4.11.0, with seed 11 for coverage and mutation checks:
 
 - `loop`: the union over all properties says `total()` is never called and the "no coupon" branch of `discount`
   is never taken. No property covers them yet.
-- `mutate`: 9 of 12 mutants killed. The 3 survivors are the interesting part:
+- `mutate` reported 9 confirmed kills, 3 survivors and no excluded attempts in this run.
+  Counts can change with the seed and run settings. The survivors illustrate three different findings.
   - deleting the loop body of `subtotal` survives: P1 checks only additivity, and a constant 0 is additive too.
     A weak oracle; the fix is a property with a known answer (one item gives `unitCents × qty`).
   - deleting `if (!coupon) return 0` survives: the same gap that `loop` showed.

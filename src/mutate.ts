@@ -1,101 +1,146 @@
-// Mutation sanity check: does a property notice a planted bug? 100% coverage with surviving mutants = weak oracle.
-//   node src/mutate.ts <target.ts> <property files or dirs...> [--runs N] [--only line[,line]] [--seeds 1,2,3]
-// Output: console, .prophunt/mutate/<target>.json and a markdown table .prophunt/mutate/<target>.md with a "caught by" column
-// (property ids P<n>, as in pi-lens PR #5879's mutation table). A mutant caught by one property only is fragile.
-// For each mutant: the target file is overwritten in place (a backup goes to .prophunt/mutate/*.orig until the end) with one small change,
-// the properties that pass on the original and list this file in meta.targets are run, then the file is restored.
-import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { vitestBin as findVitest, ONE_PROCESS } from './vitest-run.ts';
+import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { classify, score, scoreText } from './outcomes.ts';
+import { localEvidence, review, type Coverage } from './analysis.ts';
+import { defaults, generate, type Operator } from './operators.ts';
+import { key, pattern, relative, runVitest, type Run } from './vitest-run.ts';
+import {
+  assertFresh,
+  checkRun,
+  digest,
+  execute,
+  fingerprints,
+  publish,
+  resolveInside,
+  seedEnv,
+  startRun,
+  type Options,
+} from './runs.ts';
 
-const args = process.argv.slice(2);
-const flag = (n: string) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
-const positional = args.filter((a, i) => !a.startsWith('-') && !(i > 0 && args[i - 1].startsWith('-')));
-const [targetArg, ...propFiles] = positional;
-// prop() targets are project-relative with '/': normalize './src/a.ts' and 'src\\a.ts' to that form
-const target = targetArg && path.relative(process.cwd(), path.resolve(targetArg)).split(path.sep).join('/');
-if (!target || !propFiles.length) { console.error('usage: mutate <target.ts> <property files or dirs...>'); process.exit(2); }
-const targetAbs = path.resolve(target);
-if (!targetAbs.startsWith(process.cwd() + path.sep) || targetAbs.includes(`${path.sep}node_modules${path.sep}`)) {
-  console.error('target must be a source file inside the current project (not in node_modules)'); process.exit(2);
+export type MutationOptions = Options & {
+  target: string;
+  only?: number[];
+  operators?: string[];
+  rules?: Operator[];
+  coverage?: Coverage;
+};
+const worker = fileURLToPath(
+  new URL(import.meta.url.endsWith('.ts') ? './mutation-worker.ts' : './mutation-worker.js', import.meta.url),
+);
+const diagnostics = ({ ms, code, signal, stderr, diagnostic }: Run) => ({ ms, code, signal, stderr, diagnostic });
+
+export async function mutate(options: MutationOptions) {
+  const root = realpathSync(options.root);
+  const absolute = resolveInside(root, options.target);
+  const target = relative(root, absolute);
+  if (target.split('/').includes('node_modules')) throw new Error('Cannot mutate dependencies');
+  resolveInside(root, '.prophunt/mutate/verdicts.json');
+  resolveInside(root, '.prophunt/vitest/summary.json');
+  const available = options.rules ?? defaults;
+  const operators =
+    options.operators?.map((id) => {
+      const rule = available.find((r) => r.id === id);
+      if (!rule) throw new Error('Unknown mutation operator: ' + id);
+      return rule;
+    }) ?? available;
+  const settings = {
+    seeds: options.seeds ?? [11],
+    runs: options.runs ?? 200,
+    timeoutMs: 60_000,
+    operators: operators.map((o) => o.id),
+    only: options.only,
+  };
+  const ctx = startRun('mutate', options, settings);
+  return execute(ctx, async () => {
+    const { dir, paths } = ctx;
+    const original = readFileSync(absolute, 'utf8');
+    const env = seedEnv(settings.seeds, settings.runs);
+    const base = await runVitest(paths, env, [], settings.timeoutMs, ctx);
+    const tests = checkRun(base);
+    const guards = tests.filter((t) => t.status === 'passed' && t.targets.includes(target));
+    if (!guards.length) throw new Error('No passing property targets ' + target);
+    const inputs = fingerprints(root, tests, [target]);
+    if (inputs[target] !== digest(original)) throw new Error('Target changed during baseline');
+    const files = [...new Set(guards.map((t) => t.file))];
+    const results = [];
+    const input = path.join(dir, 'mutation.json');
+    for (const m of generate(original, operators, options.only)) {
+      assertFresh(root, inputs);
+      writeFileSync(
+        input,
+        JSON.stringify({
+          target: absolute,
+          expected: inputs[target],
+          start: m.start,
+          end: m.end,
+          replacement: m.replacement,
+        }),
+      );
+      let r: Run;
+      try {
+        r = await runVitest(files, { ...env, PROPHUNT_MUTANT: input }, ['-t', pattern(guards)], settings.timeoutMs, {
+          ...ctx,
+          bin: worker,
+        });
+        if (r.ok && !existsSync(input + '.applied')) {
+          r = { ...r, ok: false, issue: 'execution error', diagnostic: 'Vitest did not transform the target' };
+        }
+      } finally {
+        rmSync(input, { force: true });
+        rmSync(input + '.applied', { force: true });
+      }
+      results.push({ ...m, ...classify(guards, r), run: diagnostics(r) });
+    }
+    assertFresh(root, inputs);
+    const summary = score(results);
+    const evidence = localEvidence(root, options.coverage);
+    const reviewed = review(
+      root,
+      { target, guards: guards.map(key), inputs, results },
+      evidence.coverage,
+      evidence.verdicts,
+    );
+    const report = {
+      ...ctx.meta,
+      settings,
+      inputs,
+      target,
+      baseline: diagnostics(base),
+      guards: guards.map(key),
+      ...reviewed,
+      summary,
+      exitCode: summary.excluded ? 1 : 0,
+    };
+    const filename = target.replace(/[\/.]/g, '_');
+    const cell = (s: string) => s.replaceAll('|', '\\|').replaceAll('`', "'");
+    const markdown = [
+      '# Mutations of ' + target,
+      '',
+      scoreText(summary),
+      '',
+      'Guards: ' + report.guards.join(', '),
+      '',
+      '| Line | Mutation | Code | Status | Caught by | Details |',
+      '|---|---|---|---|---|---|',
+      ...results
+        .map((m) => [
+          m.line,
+          m.op,
+          '`' + cell(m.original) + '`',
+          m.status,
+          m.caughtBy.join(', '),
+          cell(m.diagnostic ?? '').split('\n')[0],
+        ])
+        .map((cells) => '| ' + cells.join(' | ') + ' |'),
+      '',
+      'Caught by exactly one property: ' + results.filter((m) => m.caughtBy.length === 1).length,
+      '',
+    ].join('\n');
+    for (const prefix of [path.join(dir, filename), ctx.artifact('mutate/' + filename)]) {
+      publish(prefix + '.md', markdown);
+      publish(prefix + '.json', report);
+    }
+    return report;
+  });
 }
-const only = flag('--only')?.split(',').map(Number);
-const out = '.prophunt/mutate';
-mkdirSync(out, { recursive: true });
-const env = { ...process.env, PROPHUNT_RUNS: flag('--runs') ?? '200', ...(flag('--seeds') && { PROPHUNT_SEEDS: flag('--seeds') }) };
-const vitestBin = findVitest();
-
-function runProps(extra: string[]) {
-  const file = `${out}/result.json`;
-  const r = spawnSync(process.execPath, [vitestBin, 'run', ...propFiles, ...ONE_PROCESS,
-    '--reporter=json', `--outputFile=${file}`, ...extra], { env, encoding: 'utf8', timeout: 60_000 });
-  if (r.error || !existsSync(file)) return { timedOut: true, tests: [] as any[] };
-  const json = JSON.parse(readFileSync(file, 'utf8'));
-  return { timedOut: false, tests: json.testResults.flatMap((f: any) => f.assertionResults.map((a: any) => ({ ...a, file: f.name }))) };
-}
-
-// 1. which properties pass on the original and target this file
-const original = readFileSync(target, 'utf8');
-const base = runProps([]);
-const guards = base.tests.filter((t: any) => t.status === 'passed' && (t.meta?.targets ?? []).includes(target)).map((t: any) => t.fullName);
-const idOf = new Map<string, string>(base.tests.map((t: any) => [t.fullName, t.meta?.id ? `${path.basename(t.file).replace(/\.prop\.test\.ts$/, '')} ${t.meta.id}` : t.fullName]));
-if (!guards.length) { console.error(`no passing property targets ${target}`); process.exit(2); }
-const pattern = '^(' + guards.map((n: string) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')$';
-console.log(`${target}: ${guards.length} passing properties guard it\n  ${guards.join('\n  ')}\n`);
-
-// The target is overwritten in place from here on. Keep a backup and restore on Ctrl+C / kill, not only in `finally`.
-const backup = `${out}/${target.replace(/[\/\\.]/g, '_')}.orig`;
-writeFileSync(backup, original);
-const restore = () => writeFileSync(target, original);
-for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.once(sig, () => { restore(); console.error(`\n${sig}: ${target} restored`); process.exit(130); });
-
-// 2. mutants: one change on one line
-const ops: [RegExp, string, string][] = [
-  [/ <= /, ' < ', '<= -> <'], [/ < /, ' <= ', '< -> <='], [/ >= /, ' > ', '>= -> >'], [/ > /, ' >= ', '> -> >='],
-  [/ === /, ' !== ', '=== -> !=='], [/ !== /, ' === ', '!== -> ==='], [/ && /, ' || ', '&& -> ||'], [/ \|\| /, ' && ', '|| -> &&'],
-  [/\btrue\b/, 'false', 'true -> false'], [/\bfalse\b/, 'true', 'false -> true'], [/ -= 1\b/, ' -= 2', '-= 1 -> -= 2'],
-  [/Math\.max\(/, 'Math.min(', 'max -> min'], [/Math\.floor\(/, 'Math.ceil(', 'floor -> ceil'], [/ % /, ' / ', '% -> /'],
-  [/\(!(?!=)/, '(', 'drop !'], [/\?\? /, '|| ', '?? -> ||'],
-];
-const lines = original.split('\n');
-const mutants: { line: number; op: string; code: string }[] = [];
-lines.forEach((l, i) => {
-  const t = l.trim();
-  if (!t || t.startsWith('//') || t.startsWith('*') || t.startsWith('/*') || t.startsWith('import') || t.startsWith('export interface') || t.startsWith('export type')) return;
-  if (only && !only.includes(i + 1)) return;
-  for (const [re, to, op] of ops) if (re.test(l)) mutants.push({ line: i + 1, op, code: l.replace(re, to) });
-  // statement deletion: a single-line statement that is not a declaration and not a block edge
-  const typeMember = /^(?:(?:public|private|protected|readonly|static|declare)\s+)*[\w"'-]+\??\s*:/.test(t) && !t.includes(' = '); // interface/type member: deleting changes nothing at runtime
-  if (/;\s*$/.test(t) && !typeMember && !/^(const|let|var|return|type|export|import)\b/.test(t) && !/[{}]/.test(t)) mutants.push({ line: i + 1, op: 'delete statement', code: l.replace(t, `/* ${t.replace(/\*\//g, '')} */`) });
-});
-
-// 3. run
-const results: any[] = [];
-try {
-  for (const m of mutants) {
-    const mutated = [...lines]; mutated[m.line - 1] = m.code;
-    writeFileSync(target, mutated.join('\n'));
-    const r = runProps(['-t', pattern]);
-    const killers = r.tests.filter((t: any) => t.status === 'failed').map((t: any) => t.fullName);
-    const caughtBy = killers.map((n: string) => idOf.get(n) ?? n);
-    const status = r.timedOut ? 'killed (timeout/crash)' : killers.length ? 'killed' : r.tests.some((t: any) => t.status === 'passed') ? 'SURVIVED' : 'killed (no test ran)';
-    results.push({ ...m, original: lines[m.line - 1].trim(), status, killers, caughtBy });
-    console.log(`${status.padEnd(22)} line ${String(m.line).padStart(3)} ${m.op.padEnd(16)} ${(caughtBy.join(' ') || '-').padEnd(12)} ${lines[m.line - 1].trim()}`);
-  }
-} finally {
-  restore(); // always restore the file
-}
-rmSync(backup, { force: true });
-const survived = results.filter((r) => r.status === 'SURVIVED');
-console.log(`\n${results.length - survived.length}/${results.length} mutants killed, ${survived.length} survived`);
-writeFileSync(`${out}/${target.replace(/[\/.]/g, '_')}.json`, JSON.stringify({ target, guards, results }, null, 2));
-// markdown table: mutation -> status -> caught by (property ids)
-const cell = (x: string) => x.replace(/\|/g, '\\|').replace(/`/g, "'");
-const md = [`# Mutations of ${target}`, '', `${results.length - survived.length}/${results.length} killed, ${survived.length} survived. Guards: ${guards.map((g: string) => idOf.get(g)).join(', ')}.`, '',
-  '| Line | Mutation | Code | Status | Caught by |', '|---|---|---|---|---|',
-  ...results.map((r) => `| ${r.line} | ${r.op} | \`${cell(r.original)}\` | ${r.status === 'SURVIVED' ? '**SURVIVED**' : r.status} | ${r.caughtBy.join(', ') || '-'} |`)];
-const once = results.filter((r) => r.caughtBy.length === 1).length;
-md.push('', `Caught by exactly one property: ${once}. Survivors: decide equivalent (no observable change through the API) or a hole: then grow the generator (a plant) or the oracle.`);
-writeFileSync(`${out}/${target.replace(/[\/.]/g, '_')}.md`, md.join('\n') + '\n');
-console.log(`table: ${out}/${target.replace(/[\/.]/g, '_')}.md`);

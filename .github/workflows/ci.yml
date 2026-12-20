@@ -24,6 +24,9 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npm test
+        env:
+          PROPHUNT_ISOLATION: ${{ matrix.node == 24 && '1' || '0' }}
+          PROPHUNT_PARITY: ${{ matrix.node == 24 && matrix.os == 'ubuntu-latest' && '1' || '0' }}
 
       # The packed tarball works in a fresh project: CLI, skill install, properties under vitest.
       - name: Smoke test of the packed package

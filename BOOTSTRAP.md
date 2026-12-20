@@ -59,7 +59,8 @@ Run them: `npx vitest run <file>`.
 npx prophunt loop <property files or dirs> [--runs N]
 ```
 
-Read `.prophunt/vitest/summary.json` (union over all properties) and `.prophunt/vitest/reports/<property>.json`:
+Read `.prophunt/vitest/summary.json` for the union and its embedded `reports` array for each property.
+Inspect the following fields
 `uncoveredFunctions`, `uncoveredBranches` and `uncoveredLines`, each with the source line.
 
 For every gap decide one of:
@@ -83,7 +84,9 @@ properties that pass on the original. Read `.prophunt/mutate/<target>.md`. For e
 
 Mutants caught by only one property are fragile: note them.
 
-Commit or stash before running it: the target file is rewritten in place and restored at the end.
+Mutations run in memory. Check excluded attempts separately. Timeouts, invalid edits, missing guards
+and execution failures provide no confirmed kill. Suggestions use coverage on the original source.
+Use the exact run directory in `.prophunt/runs/` when other checks may be running concurrently.
 
 ## 5. Triage red properties
 
